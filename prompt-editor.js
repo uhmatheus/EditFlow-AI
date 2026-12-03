@@ -128,7 +128,7 @@
       actions.push("Manter formato original");
     }
 
-    // Velocidade: prioriza expressões explicitamente ligadas à velocidade.
+    // Velocidade
     let speed = firstNumber(text, [
       /(?:velocidade|acelere|acelerar|rapidez|speed)\s*(?:para|em|de|:)?\s*([0-9]+(?:[.,][0-9]+)?)\s*x?/,
       /([0-9]+(?:[.,][0-9]+)?)\s*x\s*(?:de velocidade|mais rapido|mais devagar)/
@@ -157,20 +157,22 @@
       actions.push("Velocidade normal 1x");
     }
 
-    // Zoom: não confundir o número do zoom com velocidade.
-    const zoom = firstNumber(text, [
-      /zoom\s*(?:de|para|em|:)?\s*([0-9]+(?:[.,][0-9]+)?)\s*x?/
-    ]);
-
-    if (zoom !== null) {
-      settings.zoom = Math.max(1, Math.min(1.5, zoom));
-      actions.push(`Zoom central ${settings.zoom.toFixed(2)}x`);
-    } else if (/\b(aproxime|aproximar|mais perto|dar zoom|zoom)\b/.test(text)) {
-      settings.zoom = 1.2;
-      actions.push("Zoom central 1,2x");
-    } else if (/\b(sem zoom|remover zoom|zoom normal)\b/.test(text)) {
+    // Zoom: primeiro verifica pedidos para remover o zoom.
+    if (/\b(sem zoom|remover zoom|zoom normal|nao aproximar|nao dar zoom)\b/.test(text)) {
       settings.zoom = 1;
       actions.push("Sem zoom adicional");
+    } else {
+      const zoom = firstNumber(text, [
+        /zoom\s*(?:de|para|em|:)?\s*([0-9]+(?:[.,][0-9]+)?)\s*x?/
+      ]);
+
+      if (zoom !== null) {
+        settings.zoom = Math.max(1, Math.min(1.5, zoom));
+        actions.push(`Zoom central ${settings.zoom.toFixed(2)}x`);
+      } else if (/\b(aproxime|aproximar|mais perto|dar zoom|zoom)\b/.test(text)) {
+        settings.zoom = 1.2;
+        actions.push("Zoom central 1,2x");
+      }
     }
 
     // Intervalo do vídeo
@@ -236,7 +238,7 @@
       actions.push("Saturação original");
     }
 
-    // Espelhamento: verifica negação antes da afirmação.
+    // Espelhamento
     if (/\b(nao espelhar|nao espelhe|sem espelhamento|nao inverter horizontalmente)\b/.test(text)) {
       settings.mirror = false;
       actions.push("Manter vídeo sem espelhamento");
@@ -272,7 +274,7 @@
       actions.push("Fade de áudio de 1 segundo");
     }
 
-    // Ferramentas que existem, mas ainda não são acionadas automaticamente pelo prompt.
+    // Recursos disponíveis em outras áreas do aplicativo
     if (/\b(silencio|silencios|pausas|pausa)\b/.test(text)) {
       unsupported.push("Cortes de silêncio: revise e aplique na seção Cortes inteligentes.");
     }
@@ -289,7 +291,7 @@
       unsupported.push("Transições, memes e sincronização automática com batidas ainda não são aplicados pelo interpretador.");
     }
 
-    if (!actions.length) {
+    if (!actions.length && !unsupported.length) {
       return {
         settings, actions, unsupported,
         error: "Não reconheci ajustes compatíveis. Tente pedir formato, velocidade, zoom, brilho, contraste ou saturação."
@@ -315,10 +317,18 @@
       plan.appendChild(item);
     });
 
+    if (!parsed.actions.length) {
+      const item = document.createElement("li");
+      item.textContent = "Nenhum ajuste automático reconhecido.";
+      plan.appendChild(item);
+    }
+
     notice.textContent = parsed.unsupported.length
       ? parsed.unsupported.join(" ")
       : "Os ajustes reconhecidos serão enviados para a Central de edição.";
 
+    apply.disabled = !parsed.actions.length;
+    apply.hidden = !parsed.actions.length;
     result.hidden = false;
   }
 
@@ -339,11 +349,13 @@
     }
 
     showPlan(currentPlan);
-    status.textContent = "Plano criado. Confira antes de aplicar.";
+    status.textContent = currentPlan.actions.length
+      ? "Plano criado. Confira antes de aplicar."
+      : "Confira as orientações abaixo para usar as ferramentas disponíveis.";
   });
 
   apply.addEventListener("click", () => {
-    if (!currentPlan) return;
+    if (!currentPlan || !currentPlan.actions.length) return;
 
     const file = $("videoInput")?.files?.[0];
     if (!file) {
@@ -352,6 +364,7 @@
     }
 
     const s = currentPlan.settings;
+
     const setValue = (id, value, eventName = "change") => {
       const element = $(id);
       if (!element || value === null) return;

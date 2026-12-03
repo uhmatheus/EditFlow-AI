@@ -76,6 +76,14 @@
     status.textContent = message;
   }
 
+  async function safeDelete(ffmpeg, filename) {
+    try {
+      await ffmpeg.deleteFile(filename);
+    } catch (error) {
+      // Arquivo pode não existir se a etapa anterior falhou.
+    }
+  }
+
   function makeCaptionImage(text, width) {
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -193,6 +201,9 @@
       updateStatus("Carregando processador de vídeo...");
       await ffmpeg.load();
 
+      await safeDelete(ffmpeg, inputName);
+      await safeDelete(ffmpeg, outputName);
+
       updateStatus("Importando vídeo...");
       await ffmpeg.writeFile(inputName, file);
 
@@ -207,6 +218,8 @@
         updateStatus(`Preparando legenda ${i + 1} de ${captions.length}...`);
 
         const imageName = `ef-caption-${i}.png`;
+        await safeDelete(ffmpeg, imageName);
+
         const imageBlob = await makeCaptionImage(
           captions[i].text,
           width
@@ -258,7 +271,8 @@
         const ratio = Number(data?.progress);
 
         if (Number.isFinite(ratio)) {
-          bar.style.width = `${Math.max(0, Math.min(100, ratio * 100))}%`;
+          bar.style.width =
+            `${Math.max(0, Math.min(100, ratio * 100))}%`;
         }
       };
 
@@ -297,14 +311,18 @@
       );
     } finally {
       if (progressHandler) {
-        ffmpeg.off("progress", progressHandler);
+        try {
+          ffmpeg.off("progress", progressHandler);
+        } catch (error) {
+          // A exportação pode ter falhado antes do registro do evento.
+        }
       }
 
-      await ffmpeg.deleteFile(inputName);
-      await ffmpeg.deleteFile(outputName);
+      await safeDelete(ffmpeg, inputName);
+      await safeDelete(ffmpeg, outputName);
 
       for (const name of imageNames) {
-        await ffmpeg.deleteFile(name);
+        await safeDelete(ffmpeg, name);
       }
 
       exporting = false;

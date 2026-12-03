@@ -9,5 +9,13 @@
   "background_color": "#09090f",
   "theme_color": "#09090f",
   "orientation": "portrait",
-  "categories": ["video", "multimedia", "productivity"]
+  "categories": ["video", "multimedia", "productivity"],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

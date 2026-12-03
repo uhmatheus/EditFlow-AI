@@ -1,7 +1,7 @@
 
 "use strict";
 
-const CACHE_NAME = "editflow-v15";
+const CACHE_NAME = "editflow-v16";
 
 const FILES_TO_CACHE = [
   "./",
@@ -16,7 +16,8 @@ const FILES_TO_CACHE = [
   "./prompt-editor.js",
   "./studio.js",
   "./caption-export.js",
-  "./manifest.json"
+  "./manifest.json",
+  "./icon.svg"
 ];
 
 self.addEventListener("install", event => {
@@ -46,7 +47,6 @@ self.addEventListener("fetch", event => {
 
   const url = new URL(event.request.url);
 
-  // Não interceptar bibliotecas externas nem o modelo Whisper.
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
