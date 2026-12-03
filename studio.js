@@ -13,9 +13,9 @@
   studio.id = "editflowStudio";
 
   studio.innerHTML = `
-    <div class="section-kicker">EDITFLOW AI · STUDIO 3.0</div>
+    <div class="section-kicker">EDITFLOW AI · STUDIO 4.0</div>
     <h2>🎬 Prévia e legendas</h2>
-    <p>Confira o vídeo e crie legendas sincronizadas.</p>
+    <p>Visualize o vídeo, gere legendas automáticas e ajuste tudo manualmente.</p>
 
     <div class="ef-preview">
       <video id="efPreview" controls playsinline></video>
@@ -43,8 +43,26 @@
 
     <hr class="ef-divider">
 
-    <h3>📝 Criador de legendas</h3>
-    <p>Adicione cada frase e defina quando ela aparece.</p>
+    <h3>🤖 Legendas automáticas</h3>
+    <p>O EditFlow reconhece a fala do vídeo e cria legendas sincronizadas em português e outros idiomas.</p>
+
+    <button class="primary" id="efAutoCaption" type="button">
+      ✦ Gerar legendas automaticamente
+    </button>
+
+    <p class="status" id="efAutoStatus">
+      Importe um vídeo para começar.
+    </p>
+
+    <p class="small-note">
+      No primeiro uso, será necessário baixar o modelo de reconhecimento de voz.
+      O processamento acontece no aparelho e pode demorar.
+    </p>
+
+    <hr class="ef-divider">
+
+    <h3>📝 Editor manual de legendas</h3>
+    <p>Edite as frases reconhecidas ou adicione novas legendas.</p>
 
     <label for="efCaptionStart">Início (segundos)</label>
     <input id="efCaptionStart" type="number" min="0" step="0.1" value="0">
@@ -70,8 +88,7 @@
     </p>
 
     <p class="small-note">
-      A prévia mostra as legendas sobre o vídeo, mas o arquivo SRT é exportado separadamente.
-      A gravação permanente das legendas no MP4 será uma próxima etapa.
+      O arquivo SRT é exportado separadamente. A gravação permanente das legendas no MP4 será adicionada em uma próxima etapa.
     </p>
   `;
 
@@ -80,10 +97,13 @@
   const preview = $("efPreview");
   const overlay = $("efSubtitlePreview");
   const status = $("efStudioStatus");
+  const autoStatus = $("efAutoStatus");
   const captionList = $("efCaptionList");
+  const autoButton = $("efAutoCaption");
 
   let videoUrl = null;
   let captions = [];
+  let transcriberPromise = null;
 
   const style = document.createElement("style");
   style.textContent = `
@@ -169,6 +189,11 @@
     #efExportSrt {
       margin-top: 16px;
     }
+
+    #efAutoCaption:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
   `;
 
   document.head.appendChild(style);
@@ -177,11 +202,18 @@
     status.textContent = message;
   }
 
+  function setAutoStatus(message) {
+    autoStatus.textContent = message;
+  }
+
   function loadVideo() {
     const file = videoInput.files && videoInput.files[0];
 
     if (!file) {
       setStatus("Importe um vídeo para começar.");
+      setAutoStatus("Importe um vídeo para começar.");
+      preview.removeAttribute("src");
+      preview.load();
       return;
     }
 
@@ -195,6 +227,7 @@
     renderCaptions();
 
     setStatus("Vídeo carregado na prévia.");
+    setAutoStatus("Vídeo pronto para gerar legendas.");
   }
 
   videoInput.addEventListener("change", loadVideo);
@@ -282,6 +315,256 @@
     );
   }
 
+  function resampleAudio(input, originalRate, targetRate) {
+    if (originalRate === targetRate) return input;
+
+    const ratio = originalRate / targetRate;
+    const newLength = Math.floor(input.length / ratio);
+    const output = new Float32Array(newLength);
+
+    for (let i = 0; i < newLength; i++) {
+      const position = i * ratio;
+      const left = Math.floor(position);
+      const right = Math.min(left + 1, input.length - 1);
+      const fraction = position - left;
+
+      output[i] =
+        input[left] * (1 - fraction) +
+        input[right] * fraction;
+    }
+
+    return output;
+  }
+
+  async function getTranscriber() {
+    if (transcriberPromise) return transcriberPromise;
+
+    transcriberPromise = (async () => {
+      setAutoStatus("Preparando o reconhecimento de voz...");
+
+      const transformers = await import(
+        "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2"
+      );
+
+      transformers.env.allowLocalModels = false;
+      transformers.env.useBrowserCache = true;
+
+      const transcriber = await transformers.pipeline(
+        "automatic-speech-recognition",
+        "Xenova/whisper-tiny",
+        {
+          quantized: true,
+          progress_callback: data => {
+            if (data && data.status === "progress") {
+              const percent = Number(data.progress);
+
+              if (Number.isFinite(percent)) {
+                setAutoStatus(
+                  `Baixando modelo de voz: ${Math.round(percent)}%`
+                );
+              }
+            } else if (data && data.status === "done") {
+              setAutoStatus("Modelo carregado.");
+            }
+          }
+        }
+      );
+
+      return transcriber;
+    })();
+
+    try {
+      return await transcriberPromise;
+    } catch (error) {
+      transcriberPromise = null;
+      throw error;
+    }
+  }
+
+  async function extractAudio(file) {
+    const ffmpeg = window.EditFlowFFmpeg;
+
+    if (!ffmpeg) {
+      throw new Error("O processador de vídeo não foi encontrado.");
+    }
+
+    setAutoStatus("Preparando o áudio do vídeo...");
+
+    await ffmpeg.load();
+
+    const extension =
+      (file.name.split(".").pop() || "mp4")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "") || "mp4";
+
+    const inputName = `ef-caption-input.${extension}`;
+    const outputName = "ef-caption-audio.wav";
+
+    try {
+      await ffmpeg.writeFile(inputName, file);
+
+      setAutoStatus("Extraindo áudio para reconhecimento...");
+
+      await ffmpeg.exec([
+        "-i", inputName,
+        "-vn",
+        "-ac", "1",
+        "-ar", "16000",
+        "-c:a", "pcm_s16le",
+        "-y", outputName
+      ]);
+
+      const bytes = await ffmpeg.readFile(outputName);
+      return new Blob([bytes], { type: "audio/wav" });
+    } finally {
+      await ffmpeg.deleteFile(inputName);
+      await ffmpeg.deleteFile(outputName);
+    }
+  }
+
+  async function decodeAudio(blob) {
+    const AudioContextClass =
+      window.AudioContext || window.webkitAudioContext;
+
+    if (!AudioContextClass) {
+      throw new Error("Este navegador não suporta processamento de áudio.");
+    }
+
+    const context = new AudioContextClass();
+
+    try {
+      const buffer = await blob.arrayBuffer();
+      const decoded = await context.decodeAudioData(buffer.slice(0));
+
+      const mono = decoded.getChannelData(0);
+      return resampleAudio(mono, decoded.sampleRate, 16000);
+    } finally {
+      await context.close();
+    }
+  }
+
+  function convertChunks(result, duration) {
+    const source = Array.isArray(result.chunks) ? result.chunks : [];
+
+    if (!source.length) {
+      const text = String(result.text || "").trim();
+
+      return text
+        ? [{ start: 0, end: duration, text }]
+        : [];
+    }
+
+    const output = [];
+
+    source.forEach((chunk, index) => {
+      const text = String(chunk.text || "").trim();
+      if (!text) return;
+
+      const timestamp = chunk.timestamp || [];
+      let start = Number(timestamp[0]);
+      let end = Number(timestamp[1]);
+
+      if (!Number.isFinite(start)) {
+        start = index === 0 ? 0 : output[output.length - 1].end;
+      }
+
+      if (!Number.isFinite(end) || end <= start) {
+        end = Math.min(duration, start + 2.5);
+      }
+
+      start = Math.max(0, Math.min(start, duration));
+      end = Math.max(start + 0.1, Math.min(end, duration));
+
+      if (end > start) {
+        output.push({ start, end, text });
+      }
+    });
+
+    return output;
+  }
+
+  async function generateAutomaticCaptions() {
+    const file = videoInput.files && videoInput.files[0];
+
+    if (!file) {
+      setAutoStatus("Importe um vídeo primeiro.");
+      return;
+    }
+
+    if (file.size > 100 * 1024 * 1024) {
+      setAutoStatus("O vídeo precisa ter até 100 MB.");
+      return;
+    }
+
+    if (!Number.isFinite(preview.duration) || preview.duration <= 0) {
+      setAutoStatus("Aguarde o vídeo carregar completamente e tente novamente.");
+      return;
+    }
+
+    if (preview.duration > 120) {
+      setAutoStatus("Para proteger o desempenho do celular, use vídeos de até 2 minutos.");
+      return;
+    }
+
+    if (
+      captions.length &&
+      !window.confirm("As legendas atuais serão substituídas pelas legendas automáticas. Continuar?")
+    ) {
+      return;
+    }
+
+    autoButton.disabled = true;
+    autoButton.textContent = "⏳ Gerando legendas...";
+
+    try {
+      const audioBlob = await extractAudio(file);
+      const audio = await decodeAudio(audioBlob);
+
+      if (!audio.length) {
+        throw new Error("Não foi possível encontrar áudio neste vídeo.");
+      }
+
+      const transcriber = await getTranscriber();
+
+      setAutoStatus("Reconhecendo a fala. Isso pode demorar no celular...");
+
+      const result = await transcriber(audio, {
+        sampling_rate: 16000,
+        chunk_length_s: 30,
+        stride_length_s: 5,
+        return_timestamps: true
+      });
+
+      const generated = convertChunks(result, preview.duration);
+
+      if (!generated.length) {
+        setAutoStatus("Nenhuma fala foi reconhecida neste vídeo.");
+        return;
+      }
+
+      captions = generated.sort((a, b) => a.start - b.start);
+      renderCaptions();
+      updateSubtitle();
+
+      setAutoStatus(
+        `${captions.length} legendas geradas! Revise os textos e os tempos antes de exportar.`
+      );
+
+      setStatus("Legendas automáticas prontas.");
+    } catch (error) {
+      console.error("Erro nas legendas automáticas:", error);
+
+      setAutoStatus(
+        `Não foi possível gerar as legendas: ${error.message || "erro desconhecido"}. Tente novamente com um vídeo menor.`
+      );
+    } finally {
+      autoButton.disabled = false;
+      autoButton.textContent = "✦ Gerar legendas automaticamente";
+    }
+  }
+
+  autoButton.addEventListener("click", generateAutomaticCaptions);
+
   $("efAddCaption").addEventListener("click", () => {
     const start = Number($("efCaptionStart").value);
     const end = Number($("efCaptionEnd").value);
@@ -354,6 +637,15 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
     setStatus("Arquivo SRT criado!");
   });
+
+  const oldCaptionNote = $("captionsToggle")
+    ?.closest(".settings-section")
+    ?.querySelector(".small-note");
+
+  if (oldCaptionNote) {
+    oldCaptionNote.textContent =
+      "Gere legendas automáticas no Studio 4.0 após importar seu vídeo.";
+  }
 
   window.addEventListener("beforeunload", () => {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
