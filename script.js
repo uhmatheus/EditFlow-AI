@@ -1,3 +1,4 @@
+
 (() => {
   "use strict";
 
@@ -13,9 +14,6 @@
   const analysisSection = $("analysisSection");
   const analysisReport = $("analysisReport");
   const projectsList = $("projectsList");
-  const styleSelect = $("styleSelect");
-  const qualitySelect = $("qualitySelect");
-  const captionsToggle = $("captionsToggle");
 
   let selectedVideo = null;
   let referenceVideo = null;
@@ -23,25 +21,17 @@
   let projects = [];
 
   function updateStatus(message) {
-    if (statusMessage) {
-      statusMessage.textContent = message;
-    }
+    if (statusMessage) statusMessage.textContent = message;
   }
 
-  function formatTime(seconds) {
-    return window.EditFlowAnalyzer.formatTime(seconds);
-  }
-
-  function validateFile(file, isReference = false) {
+  function validateFile(file) {
     if (!file) return "Selecione um arquivo.";
 
     if (!file.type.startsWith("video/")) {
       return "O arquivo selecionado não parece ser um vídeo.";
     }
 
-    const maxSize = 500 * 1024 * 1024;
-
-    if (file.size > maxSize) {
+    if (file.size > 500 * 1024 * 1024) {
       return "O limite de tamanho é de 500 MB.";
     }
 
@@ -54,21 +44,16 @@
       videoObjectUrl = null;
     }
 
-    if (videoPreview) {
-      videoPreview.pause();
-      videoPreview.removeAttribute("src");
-      videoPreview.load();
-      videoPreview.hidden = true;
-    }
+    videoPreview.pause();
+    videoPreview.removeAttribute("src");
+    videoPreview.load();
+    videoPreview.hidden = true;
   }
 
   function createElement(tag, className, text) {
     const element = document.createElement(tag);
 
-    if (className) {
-      element.className = className;
-    }
-
+    if (className) element.className = className;
     if (text !== undefined && text !== null) {
       element.textContent = text;
     }
@@ -78,8 +63,7 @@
 
   function addReportSection(title) {
     const section = createElement("div", "report-section");
-    const heading = createElement("h3", "", title);
-    section.appendChild(heading);
+    section.appendChild(createElement("h3", "", title));
     analysisReport.appendChild(section);
     return section;
   }
@@ -92,10 +76,7 @@
     const list = createElement("ul");
 
     items.forEach(item => {
-      const text = typeof item === "string"
-        ? item
-        : item.text || "";
-
+      const text = typeof item === "string" ? item : item.text || "";
       list.appendChild(createElement("li", "", text));
     });
 
@@ -105,6 +86,7 @@
   function addMetric(section, label, value) {
     const line = createElement("p", "report-metric");
     const strong = createElement("strong", "", `${label}: `);
+
     line.appendChild(strong);
     line.appendChild(document.createTextNode(String(value)));
     section.appendChild(line);
@@ -182,7 +164,10 @@
     const scenesSection = addReportSection("4. Mudanças visuais");
 
     if (!result.sceneChanges.length) {
-      addReportText(scenesSection, "Nenhuma mudança visual relevante foi detectada.");
+      addReportText(
+        scenesSection,
+        "Nenhuma mudança visual relevante foi detectada."
+      );
     } else {
       addReportList(
         scenesSection,
@@ -230,9 +215,7 @@
     );
 
     addReportText(section, "Plano de adaptação:");
-
     addReportList(section, comparison.suggestions);
-
     addReportText(section, comparison.note);
   }
 
@@ -248,7 +231,7 @@
 
     addReportText(
       section,
-      "Importante: as sugestões ainda não foram aplicadas ao vídeo."
+      "As sugestões de silêncio podem ser revisadas na seção Cortes inteligentes."
     );
   }
 
@@ -259,13 +242,11 @@
 
     addReportText(
       section,
-      "O EditFlow ainda não exporta um vídeo editado nesta versão."
+      "As sugestões são estimativas e precisam ser conferidas antes da exportação."
     );
   }
 
   function renderAnalysis(mainResult, referenceResult, comparison) {
-    if (!analysisReport || !analysisSection) return;
-
     analysisReport.innerHTML = "";
 
     renderMainAnalysis(mainResult);
@@ -282,13 +263,11 @@
   }
 
   function renderProjects() {
-    if (!projectsList) return;
-
     projectsList.innerHTML = "";
 
     if (!projects.length) {
       projectsList.appendChild(
-        createElement("p", "", "Nenhum projeto analisado nesta sessão.")
+        createElement("p", "empty-message", "Nenhum projeto analisado nesta sessão.")
       );
       return;
     }
@@ -296,10 +275,7 @@
     projects.slice().reverse().forEach(project => {
       const card = createElement("div", "project-card");
 
-      card.appendChild(
-        createElement("h3", "", project.name)
-      );
-
+      card.appendChild(createElement("h3", "", project.name));
       card.appendChild(
         createElement(
           "p",
@@ -307,155 +283,143 @@
           `Vídeo: ${project.duration} | Referência: ${project.referenceDuration}`
         )
       );
-
       card.appendChild(
-        createElement(
-          "p",
-          "",
-          `Ritmo da referência: ${project.referencePace}`
-        )
+        createElement("p", "", `Ritmo da referência: ${project.referencePace}`)
       );
 
       projectsList.appendChild(card);
     });
   }
 
-  if (videoInput) {
-    videoInput.addEventListener("change", () => {
-      const file = videoInput.files && videoInput.files[0];
+  videoInput.addEventListener("change", () => {
+    const file = videoInput.files && videoInput.files[0];
+    if (!file) return;
 
-      if (!file) return;
+    const error = validateFile(file);
 
-      const error = validateFile(file);
-
-      if (error) {
-        selectedVideo = null;
-        videoName.textContent = error;
-        clearPreview();
-        return;
-      }
-
-      selectedVideo = file;
+    if (error) {
+      selectedVideo = null;
+      videoName.textContent = error;
       clearPreview();
+      return;
+    }
 
-      videoObjectUrl = URL.createObjectURL(file);
+    selectedVideo = file;
+    clearPreview();
 
-      if (videoPreview) {
-        videoPreview.src = videoObjectUrl;
-        videoPreview.hidden = false;
+    videoObjectUrl = URL.createObjectURL(file);
+    videoPreview.src = videoObjectUrl;
+    videoPreview.hidden = false;
+    videoName.textContent = file.name;
+
+    if (window.EditFlowEditor) {
+      window.EditFlowEditor.clearAnalysis();
+    }
+
+    updateStatus("Vídeo principal carregado. Agora você pode analisar.");
+  });
+
+  referenceInput.addEventListener("change", () => {
+    const file = referenceInput.files && referenceInput.files[0];
+    if (!file) return;
+
+    const error = validateFile(file);
+
+    if (error) {
+      referenceVideo = null;
+      referenceName.textContent = error;
+      return;
+    }
+
+    referenceVideo = file;
+    referenceName.textContent = file.name;
+
+    updateStatus(
+      "Referência carregada. Os dois vídeos estão prontos para comparação."
+    );
+  });
+
+  startBtn.addEventListener("click", async () => {
+    if (!window.EditFlowAnalyzer) {
+      updateStatus("Erro: módulo de análise não foi carregado.");
+      return;
+    }
+
+    if (!selectedVideo) {
+      updateStatus("Selecione primeiro o vídeo principal.");
+      return;
+    }
+
+    if (!referenceVideo) {
+      updateStatus("Selecione também um vídeo de referência.");
+      return;
+    }
+
+    startBtn.disabled = true;
+    startBtn.textContent = "Analisando...";
+    analysisSection.hidden = true;
+
+    try {
+      updateStatus("Etapa 1/3: analisando o vídeo principal...");
+
+      const mainResult = await window.EditFlowAnalyzer.analyzeVideo(
+        selectedVideo,
+        (progress, message) => {
+          updateStatus(
+            `Vídeo principal: ${Math.round(progress)}% — ${message}`
+          );
+        }
+      );
+
+      updateStatus("Etapa 2/3: analisando a referência...");
+
+      const referenceResult = await window.EditFlowAnalyzer.analyzeReference(
+        referenceVideo,
+        (progress, message) => {
+          updateStatus(
+            `Referência: ${Math.round(progress)}% — ${message}`
+          );
+        }
+      );
+
+      updateStatus("Etapa 3/3: comparando os estilos...");
+
+      const comparison = window.EditFlowAnalyzer.compareStyles(
+        mainResult,
+        referenceResult
+      );
+
+      renderAnalysis(mainResult, referenceResult, comparison);
+
+      if (window.EditFlowEditor) {
+        window.EditFlowEditor.setAnalysisResult(mainResult);
       }
 
-      if (videoName) {
-        videoName.textContent = file.name;
-      }
+      projects.push({
+        name: selectedVideo.name,
+        duration: mainResult.formattedDuration,
+        referenceDuration: referenceResult.formattedDuration,
+        referencePace: referenceResult.metrics.pace,
+        date: new Date().toISOString()
+      });
 
-      updateStatus("Vídeo principal carregado. Agora você pode analisar.");
-    });
-  }
+      renderProjects();
 
-  if (referenceInput) {
-    referenceInput.addEventListener("change", () => {
-      const file = referenceInput.files && referenceInput.files[0];
+      updateStatus(
+        "Análise comparativa concluída! Confira as sugestões em Cortes inteligentes."
+      );
+    } catch (error) {
+      console.error("Erro no EditFlow:", error);
+      updateStatus(
+        `Não foi possível concluir a análise: ${error.message || "erro desconhecido."}`
+      );
+    } finally {
+      startBtn.disabled = false;
+      startBtn.textContent = "✦ Analisar vídeo";
+    }
+  });
 
-      if (!file) return;
-
-      const error = validateFile(file, true);
-
-      if (error) {
-        referenceVideo = null;
-        referenceName.textContent = error;
-        return;
-      }
-
-      referenceVideo = file;
-
-      if (referenceName) {
-        referenceName.textContent = file.name;
-      }
-
-      updateStatus("Referência carregada. Os dois vídeos estão prontos para comparação.");
-    });
-  }
-
-  if (startBtn) {
-    startBtn.addEventListener("click", async () => {
-      if (!window.EditFlowAnalyzer) {
-        updateStatus("Erro: módulo de análise não foi carregado.");
-        return;
-      }
-
-      if (!selectedVideo) {
-        updateStatus("Selecione primeiro o vídeo principal.");
-        return;
-      }
-
-      if (!referenceVideo) {
-        updateStatus("Selecione também um vídeo de referência.");
-        return;
-      }
-
-      startBtn.disabled = true;
-      startBtn.textContent = "Analisando...";
-      analysisSection.hidden = true;
-
-      try {
-        updateStatus("Etapa 1/3: analisando o vídeo principal...");
-
-        const mainResult = await window.EditFlowAnalyzer.analyzeVideo(
-          selectedVideo,
-          (progress, message) => {
-            updateStatus(
-              `Vídeo principal: ${Math.round(progress)}% — ${message}`
-            );
-          }
-        );
-
-        updateStatus("Etapa 2/3: analisando a referência...");
-
-        const referenceResult = await window.EditFlowAnalyzer.analyzeReference(
-          referenceVideo,
-          (progress, message) => {
-            updateStatus(
-              `Referência: ${Math.round(progress)}% — ${message}`
-            );
-          }
-        );
-
-        updateStatus("Etapa 3/3: comparando os estilos...");
-
-        const comparison = window.EditFlowAnalyzer.compareStyles(
-          mainResult,
-          referenceResult
-        );
-
-        renderAnalysis(mainResult, referenceResult, comparison);
-
-        projects.push({
-          name: selectedVideo.name,
-          duration: mainResult.formattedDuration,
-          referenceDuration: referenceResult.formattedDuration,
-          referencePace: referenceResult.metrics.pace,
-          date: new Date().toISOString()
-        });
-
-        renderProjects();
-
-        updateStatus(
-          "Análise comparativa concluída! O EditFlow já identificou diferenças de ritmo entre os vídeos."
-        );
-      } catch (error) {
-        console.error("Erro no EditFlow:", error);
-        updateStatus(
-          `Não foi possível concluir a análise: ${error.message || "erro desconhecido."}`
-        );
-      } finally {
-        startBtn.disabled = false;
-        startBtn.textContent = "✦ Analisar vídeo";
-      }
-    });
-  }
-
-  if (navigator.serviceWorker) {
+  if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("./service-worker.js")
         .catch(error => {
@@ -465,9 +429,7 @@
   }
 
   window.addEventListener("beforeunload", () => {
-    if (videoObjectUrl) {
-      URL.revokeObjectURL(videoObjectUrl);
-    }
+    if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
   });
 
   renderProjects();

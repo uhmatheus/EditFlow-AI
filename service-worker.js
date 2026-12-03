@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "editflow-v06";
+const CACHE_NAME = "editflow-v07";
 
 const FILES_TO_CACHE = [
   "./",
