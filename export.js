@@ -34,12 +34,12 @@
   let suggestions = [];
 
   function setStatus(element, message) {
-    element.textContent = message;
+    if (element) element.textContent = message;
   }
 
   function setProgress(bar, value) {
-    const percent = Math.max(0, Math.min(100, value));
-    bar.style.width = `${percent}%`;
+    if (!bar) return;
+    bar.style.width = `${Math.max(0, Math.min(100, value))}%`;
   }
 
   function revokeUrl(url) {
@@ -61,12 +61,12 @@
   }
 
   function safeExtension(fileName) {
-    const match = fileName.match(/\.([a-zA-Z0-9]{1,5})$/);
+    const match = String(fileName || "").match(/\.([a-zA-Z0-9]{1,5})$/);
     return match ? match[1].toLowerCase() : "mp4";
   }
 
   function getQuality() {
-    return exportQuality.value === "1080" ? "1080" : "720";
+    return exportQuality && exportQuality.value === "1080" ? "1080" : "720";
   }
 
   function setManualBusy(busy) {
@@ -90,8 +90,11 @@
   }
 
   function updateSmartSummary() {
-    if (!analysisResult || !analysisResult.audio ||
-        !analysisResult.audio.available) {
+    if (
+      !analysisResult ||
+      !analysisResult.audio ||
+      !analysisResult.audio.available
+    ) {
       smartCutsSummary.hidden = true;
       smartExportBtn.disabled = true;
       return;
@@ -134,6 +137,7 @@
       checkbox.type = "checkbox";
       checkbox.checked = item.selected;
       checkbox.disabled = isSmartExporting;
+
       checkbox.addEventListener("change", () => {
         item.selected = checkbox.checked;
         updateSmartSummary();
@@ -152,7 +156,7 @@
 
       const duration = document.createElement("small");
       duration.textContent =
-        `${item.duration.toFixed(1)} segundos · sugerido para remoção`;
+        `${item.duration.toFixed(1)} segundos · revise antes de remover`;
 
       content.appendChild(heading);
       content.appendChild(time);
@@ -182,17 +186,16 @@
   function setAnalysisResult(result) {
     analysisResult = result;
     suggestions = [];
-
     clearSmartDownload();
 
     if (!result || !result.audio || !result.audio.available) {
       smartCutsEmpty.hidden = false;
       smartCutsEmpty.textContent =
-        "A análise de áudio não ficou disponível para este vídeo. Não é possível sugerir cortes de silêncio.";
+        "A análise de áudio não ficou disponível. A análise visual continua funcionando, mas não há sugestões automáticas de silêncio.";
       smartCutsList.innerHTML = "";
       smartExportBtn.disabled = true;
       smartExportStatus.textContent =
-        "Tente analisar um vídeo compatível com áudio.";
+        "A análise de áudio não está disponível para este vídeo.";
       return;
     }
 
@@ -203,6 +206,7 @@
       .filter(period => {
         const start = Math.max(0, Number(period.start));
         const end = Math.min(duration, Number(period.end));
+
         return Number.isFinite(start) &&
           Number.isFinite(end) &&
           end - start >= 1.2;
@@ -222,45 +226,46 @@
 
     renderSuggestions();
 
-    if (suggestions.length) {
-      smartExportStatus.textContent =
-        "Sugestões prontas. Revise os períodos antes de aplicar.";
-    } else {
-      smartExportStatus.textContent =
-        "Nenhum silêncio longo foi encontrado para sugerir cortes.";
-    }
+    smartExportStatus.textContent = suggestions.length
+      ? "Sugestões prontas. Revise os períodos antes de aplicar."
+      : "Nenhum silêncio longo foi encontrado para sugerir cortes.";
   }
 
-  videoInput.addEventListener("change", () => {
-    const file = videoInput.files && videoInput.files[0];
-
-    currentVideo = null;
+  function updateCurrentVideo(file) {
+    currentVideo = file || null;
     clearManualDownload();
     clearSmartDownload();
 
-    if (!file) return;
+    if (!file) {
+      setStatus(exportStatus, "Nenhum vídeo selecionado.");
+      clearAnalysis();
+      return;
+    }
 
     if (!file.type.startsWith("video/")) {
+      currentVideo = null;
       setStatus(exportStatus, "Esse arquivo não parece ser um vídeo.");
       return;
     }
 
     if (file.size > 100 * 1024 * 1024) {
+      currentVideo = null;
       setStatus(
         exportStatus,
-        "Para os testes de exportação, escolha um vídeo de até 100 MB."
+        "Para esta versão, escolha um vídeo de até 100 MB para exportação."
       );
       return;
     }
-
-    currentVideo = file;
 
     const updateDuration = () => {
       if (!Number.isFinite(videoPreview.duration)) return;
 
       cutStart.max = videoPreview.duration;
       cutEnd.max = videoPreview.duration;
-      cutEnd.value = Math.min(10, videoPreview.duration).toFixed(1);
+
+      if (Number(cutEnd.value) <= 0) {
+        cutEnd.value = Math.min(10, videoPreview.duration).toFixed(1);
+      }
 
       setStatus(
         exportStatus,
@@ -277,6 +282,11 @@
     }
 
     clearAnalysis();
+  }
+
+  videoInput.addEventListener("change", () => {
+    const file = videoInput.files && videoInput.files[0];
+    updateCurrentVideo(file);
   });
 
   videoPreview.addEventListener("loadedmetadata", () => {
@@ -290,13 +300,38 @@
     }
   });
 
-  async function prepareEngine() {
+  async function prepareEngine(statusElement) {
     if (!window.EditFlowFFmpeg) {
       throw new Error("O motor de exportação não foi carregado.");
     }
 
-    setStatus(exportStatus, "Preparando o motor FFmpeg...");
+    setStatus(statusElement, "Preparando o motor FFmpeg...");
     await window.EditFlowFFmpeg.load();
+  }
+
+  async function safelyDelete(names) {
+    if (!window.EditFlowFFmpeg || !window.EditFlowFFmpeg.loaded) return;
+
+    for (const name of names) {
+      try {
+        await window.EditFlowFFmpeg.deleteFile(name);
+      } catch (error) {
+        // A limpeza não deve interromper a exportação.
+      }
+    }
+  }
+
+  function attachProgress(bar, statusElement, prefix) {
+    const handler = data => {
+      if (data && Number.isFinite(data.progress)) {
+        const percent = Math.round(data.progress * 100);
+        setProgress(bar, percent);
+        setStatus(statusElement, `${prefix}: ${percent}%`);
+      }
+    };
+
+    window.EditFlowFFmpeg.on("progress", handler);
+    return handler;
   }
 
   async function exportManual() {
@@ -316,8 +351,13 @@
       return;
     }
 
-    if (!Number.isFinite(start) || !Number.isFinite(end) ||
-        start < 0 || end <= start || end > duration) {
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start < 0 ||
+      end <= start ||
+      end > duration
+    ) {
       setStatus(exportStatus, "Confira os tempos de início e fim do corte.");
       return;
     }
@@ -325,7 +365,7 @@
     if (duration > 60 || currentVideo.size > 100 * 1024 * 1024) {
       setStatus(
         exportStatus,
-        "Este teste aceita vídeos de até 60 segundos e 100 MB."
+        "Esta versão aceita exportação de vídeos de até 60 segundos e 100 MB."
       );
       return;
     }
@@ -337,49 +377,42 @@
 
     const inputName = `manual-input.${safeExtension(currentVideo.name)}`;
     const outputName = "editflow-manual.mp4";
+    let progressHandler = null;
 
     try {
-      await prepareEngine();
+      await prepareEngine(exportStatus);
 
       setStatus(exportStatus, "Carregando vídeo na memória...");
       await window.EditFlowFFmpeg.writeFile(inputName, currentVideo);
 
       const args = [
-        "-ss", start.toFixed(2),
         "-i", inputName,
-        "-t", (end - start).toFixed(2),
+        "-ss", start.toFixed(3),
+        "-t", (end - start).toFixed(3),
         "-map", "0:v:0",
-        "-map", "0:a?",
-        "-vf", `scale=-2:${getQuality()}`,
+        "-map", "0:a:0?",
+        "-vf", `scale=-2:${getQuality()},setsar=1`,
         "-c:v", "libx264",
         "-preset", "ultrafast",
         "-crf", "28",
+        "-pix_fmt", "yuv420p",
         "-c:a", "aac",
         "-b:a", "96k",
         "-movflags", "+faststart",
-        "-pix_fmt", "yuv420p",
         outputName
       ];
 
-      const progressHandler = data => {
-        if (data && Number.isFinite(data.progress)) {
-          setProgress(progressBar, data.progress * 100);
-          setStatus(
-            exportStatus,
-            `Exportando: ${Math.round(data.progress * 100)}%`
-          );
-        }
-      };
+      progressHandler = attachProgress(
+        progressBar,
+        exportStatus,
+        "Exportando"
+      );
 
-      window.EditFlowFFmpeg.on("progress", progressHandler);
-
-      try {
-        await window.EditFlowFFmpeg.exec(args, 120000);
-      } finally {
-        window.EditFlowFFmpeg.off("progress", progressHandler);
-      }
+      setStatus(exportStatus, "Exportando o corte manual...");
+      await window.EditFlowFFmpeg.exec(args, 120000);
 
       const outputData = await window.EditFlowFFmpeg.readFile(outputName);
+
       outputUrl = URL.createObjectURL(
         new Blob([outputData], { type: "video/mp4" })
       );
@@ -390,7 +423,6 @@
 
       setProgress(progressBar, 100);
       setStatus(exportStatus, "Exportação manual concluída!");
-
     } catch (error) {
       console.error("Erro na exportação manual:", error);
       setStatus(
@@ -398,8 +430,11 @@
         `Falha na exportação: ${error.message || "erro desconhecido."}`
       );
     } finally {
-      await window.EditFlowFFmpeg.deleteFile(inputName);
-      await window.EditFlowFFmpeg.deleteFile(outputName);
+      if (progressHandler && window.EditFlowFFmpeg) {
+        window.EditFlowFFmpeg.off("progress", progressHandler);
+      }
+
+      await safelyDelete([inputName, outputName]);
       setManualBusy(false);
     }
   }
@@ -432,6 +467,7 @@
       if (item.start - cursor >= 0.25) {
         keep.push({ start: cursor, end: item.start });
       }
+
       cursor = Math.max(cursor, item.end);
     });
 
@@ -440,6 +476,44 @@
     }
 
     return keep.filter(item => item.end - item.start >= 0.25);
+  }
+
+  function buildSmartFilter(segments, hasAudio, height) {
+    const filters = [];
+    const concatInputs = [];
+
+    segments.forEach((segment, index) => {
+      const start = segment.start.toFixed(3);
+      const end = segment.end.toFixed(3);
+
+      filters.push(
+        `[0:v:0]trim=start=${start}:end=${end},` +
+        `setpts=PTS-STARTPTS,` +
+        `scale=-2:${height},setsar=1,fps=30,format=yuv420p[v${index}]`
+      );
+
+      if (hasAudio) {
+        filters.push(
+          `[0:a:0]atrim=start=${start}:end=${end},` +
+          `asetpts=PTS-STARTPTS,` +
+          `aresample=44100,` +
+          `aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[a${index}]`
+        );
+
+        // O concat exige vídeo e áudio intercalados por segmento.
+        concatInputs.push(`[v${index}][a${index}]`);
+      } else {
+        concatInputs.push(`[v${index}]`);
+      }
+    });
+
+    filters.push(
+      `${concatInputs.join("")}` +
+      `concat=n=${segments.length}:v=1:a=${hasAudio ? 1 : 0}` +
+      `[outv]${hasAudio ? "[outa]" : ""}`
+    );
+
+    return filters.join(";");
   }
 
   async function exportSmart() {
@@ -463,11 +537,13 @@
       return;
     }
 
-    if (analysisResult.duration > 60 ||
-        currentVideo.size > 100 * 1024 * 1024) {
+    if (
+      analysisResult.duration > 60 ||
+      currentVideo.size > 100 * 1024 * 1024
+    ) {
       setStatus(
         smartExportStatus,
-        "Este teste aceita vídeos de até 60 segundos e 100 MB."
+        "Esta versão aceita cortes inteligentes em vídeos de até 60 segundos e 100 MB."
       );
       return;
     }
@@ -510,74 +586,68 @@
 
     const inputName = `smart-input.${safeExtension(currentVideo.name)}`;
     const outputName = "editflow-smart-final.mp4";
-    const listName = "editflow-list.txt";
-    const segmentNames = keepSegments.map(
-      (_, index) => `editflow-part-${index}.mp4`
-    );
+    let progressHandler = null;
 
     try {
-      setStatus(smartExportStatus, "Preparando o motor de edição...");
-      await window.EditFlowFFmpeg.load();
+      await prepareEngine(smartExportStatus);
 
       setStatus(smartExportStatus, "Carregando vídeo na memória...");
       await window.EditFlowFFmpeg.writeFile(inputName, currentVideo);
 
-      for (let i = 0; i < keepSegments.length; i++) {
-        const segment = keepSegments[i];
-        const segmentName = segmentNames[i];
+      const hasAudio = Boolean(
+        analysisResult.audio && analysisResult.audio.available
+      );
 
-        setStatus(
-          smartExportStatus,
-          `Gerando trecho ${i + 1} de ${keepSegments.length}...`
-        );
+      const filter = buildSmartFilter(
+        keepSegments,
+        hasAudio,
+        getQuality()
+      );
 
-        const args = [
-          "-ss", segment.start.toFixed(3),
-          "-i", inputName,
-          "-t", (segment.end - segment.start).toFixed(3),
-          "-map", "0:v:0",
-          "-map", "0:a?",
-          "-vf", `scale=-2:${getQuality()}`,
-          "-c:v", "libx264",
-          "-preset", "ultrafast",
-          "-crf", "28",
+      const args = [
+        "-i", inputName,
+        "-filter_complex", filter,
+        "-map", "[outv]"
+      ];
+
+      if (hasAudio) {
+        args.push("-map", "[outa]");
+      }
+
+      args.push(
+        "-c:v", "libx264",
+        "-preset", "ultrafast",
+        "-crf", "28",
+        "-pix_fmt", "yuv420p"
+      );
+
+      if (hasAudio) {
+        args.push(
           "-c:a", "aac",
           "-b:a", "96k",
-          "-pix_fmt", "yuv420p",
-          "-reset_timestamps", "1",
-          segmentName
-        ];
-
-        await window.EditFlowFFmpeg.exec(args, 120000);
-
-        setProgress(
-          smartProgressBar,
-          ((i + 1) / (keepSegments.length + 1)) * 90
+          "-ac", "2",
+          "-ar", "44100"
         );
       }
 
-      const listContent = segmentNames
-        .map(name => `file '${name}'`)
-        .join("\n");
+      args.push(
+        "-threads", "1",
+        "-movflags", "+faststart",
+        outputName
+      );
 
-      await window.EditFlowFFmpeg.writeFile(
-        listName,
-        new Blob([listContent], { type: "text/plain" })
+      progressHandler = attachProgress(
+        smartProgressBar,
+        smartExportStatus,
+        "Aplicando cortes"
       );
 
       setStatus(
         smartExportStatus,
-        "Unindo os trechos em um único vídeo..."
+        `Processando ${keepSegments.length} trechos em uma única operação...`
       );
 
-      await window.EditFlowFFmpeg.exec([
-        "-f", "concat",
-        "-safe", "0",
-        "-i", listName,
-        "-c", "copy",
-        "-movflags", "+faststart",
-        outputName
-      ], 120000);
+      await window.EditFlowFFmpeg.exec(args, 180000);
 
       setStatus(smartExportStatus, "Preparando o vídeo final...");
 
@@ -604,7 +674,6 @@
         `Pronto! Duração estimada: ${finalDuration.toFixed(1)}s ` +
         `(antes: ${originalDuration.toFixed(1)}s). Confira o resultado.`
       );
-
     } catch (error) {
       console.error("Erro nos cortes inteligentes:", error);
 
@@ -613,14 +682,11 @@
         `Não foi possível aplicar os cortes: ${error.message || "erro desconhecido."}`
       );
     } finally {
-      await window.EditFlowFFmpeg.deleteFile(inputName);
-      await window.EditFlowFFmpeg.deleteFile(outputName);
-      await window.EditFlowFFmpeg.deleteFile(listName);
-
-      for (const name of segmentNames) {
-        await window.EditFlowFFmpeg.deleteFile(name);
+      if (progressHandler && window.EditFlowFFmpeg) {
+        window.EditFlowFFmpeg.off("progress", progressHandler);
       }
 
+      await safelyDelete([inputName, outputName]);
       setSmartBusy(false);
       renderSuggestions();
     }

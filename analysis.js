@@ -1,3 +1,4 @@
+
 (() => {
   "use strict";
 
@@ -6,8 +7,8 @@
     maxAudioFileSize: 35 * 1024 * 1024,
     sceneThreshold: 46,
     minimumSceneDistance: 2.5,
-    silenceThreshold: 0.012,
-    minimumSilence: 0.8
+    minimumSilence: 1.0,
+    audioWindowSeconds: 0.5
   };
 
   function formatTime(seconds) {
@@ -97,7 +98,6 @@
     let difference = 0;
     let samples = 0;
 
-    // Compara uma amostra de pixels para reduzir o trabalho do celular.
     for (let i = 0; i < current.length; i += 32) {
       const r = Math.abs(current[i] - previous[i]);
       const g = Math.abs(current[i + 1] - previous[i + 1]);
@@ -110,7 +110,12 @@
     return samples ? difference / samples : 0;
   }
 
-  async function analyzeVisual(file, onProgress, progressStart = 0, progressEnd = 100) {
+  async function analyzeVisual(
+    file,
+    onProgress,
+    progressStart = 0,
+    progressEnd = 100
+  ) {
     const video = document.createElement("video");
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", {
@@ -118,7 +123,9 @@
     });
 
     if (!context) {
-      throw new Error("Não foi possível iniciar a análise visual neste navegador.");
+      throw new Error(
+        "Não foi possível iniciar a análise visual neste navegador."
+      );
     }
 
     const objectUrl = URL.createObjectURL(file);
@@ -144,7 +151,6 @@
         throw new Error("O limite de duração é de 10 minutos.");
       }
 
-      // Vídeos curtos recebem amostragem mais detalhada.
       const interval = duration <= 30
         ? 0.75
         : duration <= 180
@@ -239,6 +245,31 @@
     }
   }
 
+  function calculateRms(channel, start, end) {
+    let sum = 0;
+    let count = 0;
+
+    for (let i = start; i < end; i += 4) {
+      const sample = channel[i];
+      sum += sample * sample;
+      count++;
+    }
+
+    return count ? Math.sqrt(sum / count) : 0;
+  }
+
+  function percentile(values, fraction) {
+    if (!values.length) return 0;
+
+    const sorted = [...values].sort((a, b) => a - b);
+    const index = Math.min(
+      sorted.length - 1,
+      Math.floor((sorted.length - 1) * fraction)
+    );
+
+    return sorted[index];
+  }
+
   async function analyzeAudio(file, onProgress) {
     const AudioContextClass =
       window.AudioContext || window.webkitAudioContext;
@@ -253,46 +284,56 @@
     if (file.size > CONFIG.maxAudioFileSize) {
       return {
         available: false,
-        reason: "O arquivo é grande demais para analisar o áudio com segurança neste celular."
+        reason:
+          "O arquivo é grande demais para analisar o áudio com segurança neste celular."
       };
     }
 
     let audioContext;
 
     try {
-      reportProgress(onProgress, 75, "Preparando análise de áudio...");
+      reportProgress(onProgress, 70, "Preparando análise de áudio...");
 
       audioContext = new AudioContextClass();
 
       const buffer = await file.arrayBuffer();
       const audioBuffer = await audioContext.decodeAudioData(buffer);
 
-      const channel = audioBuffer.getChannelData(0);
-      const sampleRate = audioBuffer.sampleRate;
-      const windowSeconds = 0.5;
-      const samplesPerWindow = Math.floor(sampleRate * windowSeconds);
+      const channelCount = audioBuffer.numberOfChannels;
+      const channels = [];
 
+      for (let channelIndex = 0; channelIndex < channelCount; channelIndex++) {
+        channels.push(audioBuffer.getChannelData(channelIndex));
+      }
+
+      const sampleRate = audioBuffer.sampleRate;
+      const windowSeconds = CONFIG.audioWindowSeconds;
+      const samplesPerWindow = Math.max(
+        1,
+        Math.floor(sampleRate * windowSeconds)
+      );
+
+      const totalSamples = audioBuffer.length;
       const levels = [];
 
       for (
         let start = 0;
-        start < channel.length;
+        start < totalSamples;
         start += samplesPerWindow
       ) {
         const end = Math.min(
           start + samplesPerWindow,
-          channel.length
+          totalSamples
         );
 
-        let sum = 0;
-        let count = 0;
+        let combinedPower = 0;
 
-        for (let i = start; i < end; i += 4) {
-          sum += channel[i] * channel[i];
-          count++;
-        }
+        channels.forEach(channel => {
+          const rms = calculateRms(channel, start, end);
+          combinedPower += rms * rms;
+        });
 
-        const rms = count ? Math.sqrt(sum / count) : 0;
+        const rms = Math.sqrt(combinedPower / channels.length);
 
         levels.push({
           time: start / sampleRate,
@@ -300,19 +341,40 @@
         });
       }
 
-      const maximum = levels.reduce(
-        (highest, item) => Math.max(highest, item.rms),
-        0
+      const values = levels.map(item => item.rms);
+
+      const maximum = Math.max(0, ...values);
+      const noiseFloor = percentile(values, 0.15);
+
+      /*
+       * Limite adaptativo:
+       * - não depende de um único volume fixo;
+       * - funciona melhor com áudio baixo;
+       * - evita classificar todo um áudio quieto como silêncio;
+       * - usa um piso pequeno para ruído digital.
+       */
+      const relativeThreshold = maximum * 0.08;
+      const noiseThreshold = noiseFloor * 2.5;
+
+      const threshold = Math.max(
+        0.0008,
+        Math.min(
+          Math.max(0.002, noiseThreshold),
+          Math.max(0.0008, relativeThreshold)
+        )
       );
 
-      const threshold = Math.max(0.0005, maximum * 0.75);
-      const peaks = levels.filter(item => item.rms >= threshold);
+      const peakThreshold = maximum * 0.75;
+
+      const peaks = levels.filter(item =>
+        maximum > 0 && item.rms >= peakThreshold
+      );
 
       const silencePeriods = [];
       let silenceStart = null;
 
       levels.forEach((item, index) => {
-        const isSilent = item.rms < CONFIG.silenceThreshold;
+        const isSilent = item.rms < threshold;
 
         if (isSilent && silenceStart === null) {
           silenceStart = item.time;
@@ -322,7 +384,10 @@
 
         if ((!isSilent || isLast) && silenceStart !== null) {
           const end = isSilent
-            ? item.time + windowSeconds
+            ? Math.min(
+                audioBuffer.duration,
+                item.time + windowSeconds
+              )
             : item.time;
 
           const length = end - silenceStart;
@@ -341,7 +406,7 @@
         }
       });
 
-      reportProgress(onProgress, 85, "Áudio analisado.");
+      reportProgress(onProgress, 88, "Áudio analisado.");
 
       return {
         available: true,
@@ -355,12 +420,18 @@
             : 0
         })),
         silencePeriods,
-        peakLevel: maximum
+        peakLevel: maximum,
+        silenceThreshold: threshold,
+        noiseFloor
       };
+
     } catch (error) {
+      console.warn("Análise de áudio indisponível:", error);
+
       return {
         available: false,
-        reason: "Não foi possível decodificar o áudio deste arquivo."
+        reason:
+          "Não foi possível decodificar o áudio deste arquivo. A análise visual ainda pode ser utilizada."
       };
     } finally {
       if (audioContext && audioContext.state !== "closed") {
@@ -436,7 +507,6 @@
 
     (visual.samples || []).forEach(sample => {
       const visualScore = Math.min(100, sample.change * 1.5);
-
       let audioScore = 0;
 
       if (audio && audio.available && audio.levels.length) {
@@ -505,7 +575,8 @@
         type: "scene",
         time: scene.time,
         formattedTime: scene.formattedTime,
-        text: `Possível mudança visual em ${scene.formattedTime}. Confira se existe um corte real.`
+        text:
+          `Possível mudança visual em ${scene.formattedTime}. Confira se existe um corte real.`
       });
     });
 
@@ -515,7 +586,8 @@
           type: "silence",
           time: period.start,
           formattedTime: period.formattedStart,
-          text: `Possível silêncio de ${period.duration.toFixed(1)} segundos entre ${period.formattedStart} e ${period.formattedEnd}.`
+          text:
+            `Possível silêncio de ${period.duration.toFixed(1)} segundos entre ${period.formattedStart} e ${period.formattedEnd}.`
         });
       });
     }
@@ -525,7 +597,8 @@
         type: "highlight",
         time: item.time,
         formattedTime: item.formattedTime,
-        text: `Possível destaque em ${item.formattedTime}. Pontuação heurística: ${item.score}/100.`
+        text:
+          `Possível destaque em ${item.formattedTime}. Pontuação heurística: ${item.score}/100.`
       });
     });
 
@@ -541,7 +614,11 @@
       throw new Error("Nenhum vídeo principal foi selecionado.");
     }
 
-    reportProgress(onProgress, 2, "Iniciando análise do vídeo principal...");
+    reportProgress(
+      onProgress,
+      2,
+      "Iniciando análise do vídeo principal..."
+    );
 
     const visual = await analyzeVisual(
       file,
@@ -555,7 +632,11 @@
     const audio = await analyzeAudio(file, onProgress);
     const highlights = findHighlights(visual, audio);
     const metrics = calculateShotMetrics(visual);
-    const editPlan = createMainEditPlan(visual, audio, highlights);
+    const editPlan = createMainEditPlan(
+      visual,
+      audio,
+      highlights
+    );
 
     reportProgress(onProgress, 100, "Análise principal concluída.");
 
@@ -584,7 +665,11 @@
       throw new Error("Nenhum vídeo de referência foi selecionado.");
     }
 
-    reportProgress(onProgress, 0, "Analisando estilo da referência...");
+    reportProgress(
+      onProgress,
+      0,
+      "Analisando estilo da referência..."
+    );
 
     const visual = await analyzeVisual(
       file,
@@ -615,24 +700,31 @@
 
     const absoluteDifference = Math.abs(difference);
 
-    let comparison = "Os ritmos médios estão relativamente próximos.";
+    let comparison =
+      "Os ritmos médios estão relativamente próximos.";
 
     if (difference > 1.5) {
-      comparison = "O vídeo principal tem planos mais longos que a referência.";
+      comparison =
+        "O vídeo principal tem planos mais longos que a referência.";
     } else if (difference < -1.5) {
-      comparison = "O vídeo principal tem planos mais curtos que a referência.";
+      comparison =
+        "O vídeo principal tem planos mais curtos que a referência.";
     }
 
     let recommendation;
 
     if (referenceMetrics.averageShotLength < 2.5) {
-      recommendation = "A referência sugere um ritmo muito acelerado. Priorize cortes curtos nos momentos em que o conteúdo permitir.";
+      recommendation =
+        "A referência sugere um ritmo muito acelerado. Priorize cortes curtos nos momentos em que o conteúdo permitir.";
     } else if (referenceMetrics.averageShotLength < 4.5) {
-      recommendation = "A referência sugere um ritmo acelerado. Experimente alternar planos curtos com momentos de destaque.";
+      recommendation =
+        "A referência sugere um ritmo acelerado. Experimente alternar planos curtos com momentos de destaque.";
     } else if (referenceMetrics.averageShotLength > 8) {
-      recommendation = "A referência sugere planos mais longos. Preserve momentos importantes e evite cortes excessivos.";
+      recommendation =
+        "A referência sugere planos mais longos. Preserve momentos importantes e evite cortes excessivos.";
     } else {
-      recommendation = "A referência sugere um ritmo moderado. Combine cortes pontuais com momentos de maior duração.";
+      recommendation =
+        "A referência sugere um ritmo moderado. Combine cortes pontuais com momentos de maior duração.";
     }
 
     const suggestions = [
@@ -652,7 +744,8 @@
       mainMetrics,
       referenceMetrics,
       suggestions,
-      note: "As mudanças detectadas são estimativas visuais. Movimentos de câmera, animações e mudanças de iluminação podem ser confundidos com cortes."
+      note:
+        "As mudanças detectadas são estimativas visuais. Movimentos de câmera, animações e mudanças de iluminação podem ser confundidos com cortes."
     };
   }
 

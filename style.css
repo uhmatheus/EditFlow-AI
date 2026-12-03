@@ -52,6 +52,18 @@ body {
   font-size: 14px;
 }
 
+.version-label {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 5px 9px;
+  border: 1px solid #49376d;
+  border-radius: 30px;
+  color: var(--purple-light);
+  font-size: 9px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
 .upload-section,
 .settings-section,
 .projects-section,
@@ -187,6 +199,7 @@ input[type="number"] {
   font-weight: bold;
   cursor: pointer;
   box-shadow: 0 6px 22px #7c3aed35;
+  transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
 .primary:active,
@@ -251,8 +264,7 @@ input[type="number"] {
 
 .smart-section {
   border-color: #554080;
-  background:
-    linear-gradient(145deg, #191427 0%, #14141f 55%);
+  background: linear-gradient(145deg, #191427 0%, #14141f 55%);
 }
 
 .section-kicker {
@@ -261,6 +273,18 @@ input[type="number"] {
   font-weight: 800;
   letter-spacing: 1.6px;
   margin-bottom: 8px;
+}
+
+.optional-tag {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 5px;
+  padding: 3px 7px;
+  border-radius: 20px;
+  background: #292044;
+  color: var(--purple-light);
+  font-size: 9px;
+  letter-spacing: 0.5px;
 }
 
 .empty-smart {
@@ -420,9 +444,22 @@ footer {
   padding: 22px 0;
 }
 
+footer p + p {
+  margin-top: 4px;
+  font-size: 10px;
+}
+
 @media (max-width: 380px) {
   .time-grid {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+
+  .upload-section,
+  .settings-section,
+  .projects-section,
+  .editor-section,
+  #analysisSection {
+    padding: 18px 14px;
   }
 }

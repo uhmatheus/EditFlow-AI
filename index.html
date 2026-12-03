@@ -1,11 +1,12 @@
+
 <!DOCTYPE html>
 <html lang="pt-BR">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#09090f">
   <meta name="description" content="EditFlow AI - Editor de vídeos inteligente">
+  <meta name="application-name" content="EditFlow AI">
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="style.css">
   <title>EditFlow AI</title>
@@ -16,165 +17,189 @@
     <header class="header">
       <div class="logo">EditFlow<span> AI</span></div>
       <p>Seu editor de vídeos inteligente</p>
+      <span class="version-label">VERSÃO 0.8 · PROCESSAMENTO LOCAL</span>
     </header>
-    
+
     <section class="upload-section">
       <h2>Seu vídeo</h2>
-      <p>Escolha o vídeo que deseja editar.</p>
-      
+      <p>Importe o vídeo que deseja analisar e editar.</p>
+
       <label class="upload-button" for="videoInput">
         <span>＋</span>
         Importar vídeo
       </label>
-      
+
       <input type="file" id="videoInput" accept="video/*" hidden>
-      
-      <p id="videoName" class="file-name">Nenhum vídeo selecionado</p>
+
+      <p id="videoName" class="file-name">
+        Nenhum vídeo selecionado
+      </p>
+
       <video id="videoPreview" controls playsinline hidden></video>
     </section>
-    
+
     <section class="editor-section">
       <h2>✂️ Corte manual</h2>
-      <p>Escolha o início e o fim do trecho que deseja exportar.</p>
-      
+      <p>Defina o início e o fim do trecho que deseja exportar.</p>
+
       <div class="time-grid">
         <div>
           <label for="cutStart">Início (segundos)</label>
           <input id="cutStart" type="number" min="0" step="0.1" value="0">
         </div>
+
         <div>
           <label for="cutEnd">Fim (segundos)</label>
           <input id="cutEnd" type="number" min="0" step="0.1" value="0">
         </div>
       </div>
-      
+
       <label for="exportQuality">Resolução de exportação</label>
       <select id="exportQuality">
         <option value="720">720p HD</option>
         <option value="1080">1080p Full HD</option>
       </select>
-      
+
       <button class="primary export-button" id="exportBtn" type="button">
         ✦ Exportar corte manual
       </button>
-      
+
       <div class="progress-track" id="exportProgressTrack" hidden>
         <div class="progress-bar" id="exportProgressBar"></div>
       </div>
-      
+
       <p id="exportStatus" class="status">
         Importe um vídeo para começar a editar.
       </p>
-      
+
       <a id="downloadLink" class="download-button" hidden>
         Baixar vídeo exportado
       </a>
     </section>
-    
+
     <section class="editor-section smart-section">
-      <div class="section-kicker">EDITFLOW AI · NOVO</div>
+      <div class="section-kicker">EDITFLOW AI · INTELIGÊNCIA</div>
       <h2>✦ Cortes inteligentes</h2>
       <p>
-        Depois de analisar seu vídeo, o EditFlow sugere possíveis silêncios
-        para remover. Você decide quais cortes serão aplicados.
+        O EditFlow procura possíveis períodos de silêncio no áudio.
+        Você revisa as sugestões e escolhe quais deseja remover.
       </p>
-      
+
       <div id="smartCutsEmpty" class="empty-smart">
         Analise um vídeo para receber sugestões de cortes.
       </div>
-      
+
       <div id="smartCutsList" class="smart-cuts-list"></div>
-      
+
       <div id="smartCutsSummary" class="smart-summary" hidden></div>
-      
-      <button class="primary smart-export-button" id="smartExportBtn" type="button" disabled>
+
+      <button
+        class="primary smart-export-button"
+        id="smartExportBtn"
+        type="button"
+        disabled
+      >
         ✦ Aplicar cortes selecionados
       </button>
-      
+
       <div class="progress-track" id="smartProgressTrack" hidden>
         <div class="progress-bar" id="smartProgressBar"></div>
       </div>
-      
+
       <p id="smartExportStatus" class="status">
         Aguardando análise do vídeo.
       </p>
-      
+
       <a id="smartDownloadLink" class="download-button" hidden>
         Baixar vídeo com cortes inteligentes
       </a>
-      
+
       <p class="small-note">
         As sugestões são estimativas baseadas no volume do áudio.
-        Confira cada trecho antes de exportar. Nesta versão, o processamento
-        inteligente aceita vídeos de até 60 segundos e 100 MB.
+        Confira cada trecho antes de exportar. Nesta versão, os cortes
+        inteligentes aceitam vídeos de até 60 segundos e 100 MB.
       </p>
     </section>
-    
+
     <section class="upload-section">
-      <h2>Vídeo de referência</h2>
-      <p>Escolha um vídeo para servir de referência de edição.</p>
-      
+      <h2>Vídeo de referência <span class="optional-tag">OPCIONAL</span></h2>
+      <p>
+        Adicione um vídeo para comparar o ritmo visual e receber
+        recomendações de edição.
+      </p>
+
       <label class="upload-button secondary" for="referenceInput">
         ＋ Adicionar referência
       </label>
-      
+
       <input type="file" id="referenceInput" accept="video/*" hidden>
-      <p id="referenceName" class="file-name">Nenhuma referência selecionada</p>
+
+      <p id="referenceName" class="file-name">
+        Nenhuma referência selecionada
+      </p>
     </section>
-    
+
     <section class="settings-section">
       <h2>Configurações da análise</h2>
-      
-      <label for="styleSelect">Estilo de edição</label>
+
+      <label for="styleSelect">Estilo de edição desejado</label>
       <select id="styleSelect">
         <option value="dynamic">Dinâmico</option>
         <option value="cinematic">Cinematográfico</option>
         <option value="funny">Engraçado</option>
         <option value="clean">Limpo e simples</option>
       </select>
-      
+
       <label for="qualitySelect">Qualidade de análise</label>
       <select id="qualitySelect">
         <option value="1080">1080p Full HD</option>
         <option value="720">720p HD</option>
       </select>
-      
+
       <label class="checkbox-label">
         <input type="checkbox" id="captionsToggle" checked>
         Legendas automáticas
       </label>
+
+      <p class="small-note">
+        Algumas opções de estilo e legendas ainda não alteram
+        automaticamente o vídeo nesta versão.
+      </p>
     </section>
-    
+
     <section class="action-section">
       <button class="primary" id="startBtn" type="button">
         ✦ Analisar vídeo
       </button>
+
       <p id="statusMessage" class="status">
         Importe um vídeo para começar.
       </p>
     </section>
-    
+
     <section id="analysisSection" hidden>
       <h2>Resultado da análise</h2>
       <div id="analysisReport"></div>
     </section>
-    
+
     <section class="projects-section">
       <h2>Seus projetos</h2>
       <div id="projectsList">
-        <p class="empty-message">Seus projetos aparecerão aqui.</p>
+        <p class="empty-message">
+          Seus projetos aparecerão aqui.
+        </p>
       </div>
     </section>
-    
+
     <footer>
-      <p>EditFlow AI · Versão 0.5</p>
+      <p>EditFlow AI · Versão 0.8</p>
+      <p>Processamento local no navegador</p>
     </footer>
   </main>
-  
+
   <script src="analysis.js"></script>
   <script src="script.js"></script>
   <script src="ffmpeg-engine.js"></script>
   <script src="export.js"></script>
 </body>
-
 </html>

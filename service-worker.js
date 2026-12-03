@@ -1,5 +1,7 @@
 
-const CACHE_NAME = "editflow-v07";
+"use strict";
+
+const CACHE_NAME = "editflow-v08";
 
 const FILES_TO_CACHE = [
   "./",
@@ -26,7 +28,10 @@ self.addEventListener("activate", event => {
     caches.keys()
       .then(keys => Promise.all(
         keys
-          .filter(key => key !== CACHE_NAME)
+          .filter(key =>
+            key.startsWith("editflow-") &&
+            key !== CACHE_NAME
+          )
           .map(key => caches.delete(key))
       ))
       .then(() => self.clients.claim())
@@ -52,6 +57,16 @@ self.addEventListener("fetch", event => {
 
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+
+        if (cached) return cached;
+
+        if (event.request.mode === "navigate") {
+          return caches.match("./index.html");
+        }
+
+        return Response.error();
+      })
   );
 });

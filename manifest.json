@@ -1,11 +1,13 @@
 
 {
-  "name": "EditFlow AI",
-  "short_name": "EditFlow",
-  "description": "Editor inteligente de vídeos",
+  "name": "EditFlow AI - Editor de Vídeos",
+  "short_name": "EditFlow AI",
+  "description": "Editor de vídeos com análise inteligente e processamento local.",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#101114",
-  "theme_color": "#101114",
-  "orientation": "portrait"
+  "background_color": "#09090f",
+  "theme_color": "#09090f",
+  "orientation": "portrait",
+  "categories": ["video", "multimedia", "productivity"]
 }
