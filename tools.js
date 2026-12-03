@@ -84,7 +84,7 @@
 
       <label for="efMusic">Adicionar música (opcional)</label>
       <input id="efMusic" type="file" accept="audio/*">
-      <p class="small-note">A música adicionada substitui o áudio original.</p>
+      <p class="small-note">A música adicionada substitui o áudio original e será repetida se for mais curta que o vídeo.</p>
     </div>
 
     <div id="efSplitOptions" hidden>
@@ -145,9 +145,9 @@
     downloads.innerHTML = "";
   }
 
-  function addDownload(bytes, filename, label) {
+  function addDownload(bytes, filename, label, type = "video/mp4") {
     const url = URL.createObjectURL(
-      new Blob([bytes], { type: "video/mp4" })
+      new Blob([bytes], { type })
     );
 
     outputUrls.push(url);
@@ -265,11 +265,16 @@
     const start = Number($("efStart").value) || 0;
     const endInput = Number($("efEnd").value) || duration;
 
+    if (![0.5, 0.75, 1, 1.25, 1.5, 2].includes(speed)) {
+      throw new Error("Velocidade de edição inválida.");
+    }
+
     if (start < 0 || endInput <= start || endInput > duration) {
       throw new Error("Confira os tempos de início e fim.");
     }
 
     const clipDuration = endInput - start;
+    const finalDuration = clipDuration / speed;
     const filters = [];
 
     const zoom = Number($("efZoom").value);
@@ -313,26 +318,28 @@
 
     const audio = $("efMusic").files[0];
     const args = [];
+    let musicName = null;
 
     if (start > 0) args.push("-ss", String(start));
 
     args.push("-i", inputName);
 
     if (audio) {
-      const musicName = "ef-music." + extension(audio.name);
+      musicName = "ef-music." + extension(audio.name);
       await engine.writeFile(musicName, audio);
-      args.push("-i", musicName);
+
+      // Repete a música quando ela for menor que a edição.
+      args.push("-stream_loop", "-1", "-i", musicName);
     }
 
     args.push(
-      "-t", String(clipDuration),
+      "-t", String(finalDuration),
       "-vf", filters.join(","),
       "-map", "0:v:0"
     );
 
     const audioFilters = [];
     const fade = Number($("efFade").value);
-    const finalDuration = clipDuration / speed;
 
     if (audio) {
       args.push("-map", "1:a:0");
@@ -353,11 +360,13 @@
     }
 
     if (fade > 0) {
-      audioFilters.push("afade=t=in:st=0:d=" + fade);
+      const safeFade = Math.min(fade, finalDuration / 2);
+
+      audioFilters.push("afade=t=in:st=0:d=" + safeFade);
       audioFilters.push(
         "afade=t=out:st=" +
-        Math.max(0, finalDuration - fade) +
-        ":d=" + fade
+        Math.max(0, finalDuration - safeFade) +
+        ":d=" + safeFade
       );
     }
 
@@ -377,8 +386,18 @@
       outputName
     );
 
-    await engine.exec(args, 180000);
-    return engine.readFile(outputName);
+    try {
+      await engine.exec(args, 180000);
+      return await engine.readFile(outputName);
+    } finally {
+      if (musicName) {
+        try {
+          await engine.deleteFile(musicName);
+        } catch (error) {
+          console.warn("Não foi possível limpar o arquivo de música:", error);
+        }
+      }
+    }
   }
 
   async function runSplit(engine, inputName, duration, splitAt) {
@@ -449,19 +468,12 @@
 
     const bytes = await engine.readFile(outputName);
 
-    const url = URL.createObjectURL(
-      new Blob([bytes], { type: "audio/mp4" })
+    addDownload(
+      bytes,
+      "EditFlow-audio.m4a",
+      "Baixar áudio extraído",
+      "audio/mp4"
     );
-
-    outputUrls.push(url);
-
-    const link = document.createElement("a");
-    link.className = "download-button";
-    link.href = url;
-    link.download = "EditFlow-audio.m4a";
-    link.textContent = "Baixar áudio extraído";
-
-    downloads.appendChild(link);
 
     await engine.deleteFile(outputName);
   }
@@ -513,6 +525,7 @@
         );
       } else {
         message("Aplicando suas configurações...");
+
         const bytes = await runEdit(
           engine,
           inputName,
@@ -540,10 +553,11 @@
       if (engine) {
         if (handler) engine.off("progress", handler);
 
-        await engine.deleteFile(inputName);
-        await engine.deleteFile("ef-music.mp3");
-        await engine.deleteFile("ef-music.m4a");
-        await engine.deleteFile("ef-music.wav");
+        try {
+          await engine.deleteFile(inputName);
+        } catch (error) {
+          console.warn("Limpeza do vídeo temporário:", error);
+        }
       }
 
       busy = false;

@@ -88,7 +88,7 @@
     </p>
 
     <p class="small-note">
-      O arquivo SRT é exportado separadamente. A gravação permanente das legendas no MP4 será adicionada em uma próxima etapa.
+      O arquivo SRT é exportado separadamente.Use o botão de exportação abaixo para gravar permanentemente as legendas no MP4.
     </p>
   `;
 

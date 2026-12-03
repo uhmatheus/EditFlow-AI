@@ -4,7 +4,6 @@
 
   const $ = id => document.getElementById(id);
   const editor = $("editflowTools");
-
   if (!editor) return;
 
   const section = document.createElement("section");
@@ -14,13 +13,10 @@
   section.innerHTML = `
     <div class="section-kicker">EDITFLOW AI · PROMPT EDITOR</div>
     <h2>🧠 Edite escrevendo</h2>
-    <p>Descreva como você quer seu vídeo. O EditFlow interpreta o pedido e configura a edição.</p>
+    <p>Descreva o resultado que deseja. O EditFlow monta um plano e configura a edição.</p>
 
-    <textarea
-      id="efPromptText"
-      rows="5"
-      placeholder="Ex.: Transforme em vídeo vertical para Shorts, coloque zoom de 1.2x, acelere para 1.5x, aumente um pouco a saturação e deixe mais claro."
-    ></textarea>
+    <textarea id="efPromptText" rows="5"
+      placeholder="Ex.: Faça um Shorts vertical, zoom 1.2x, velocidade 1.5x, cores mais vivas e comece no segundo 3."></textarea>
 
     <button class="primary" id="efInterpretPrompt" type="button">
       ✦ Interpretar meu pedido
@@ -35,14 +31,10 @@
       </button>
     </div>
 
-    <p class="status" id="efPromptStatus">
-      Escreva como deseja que o vídeo fique.
-    </p>
-
+    <p class="status" id="efPromptStatus">Escreva como deseja que o vídeo fique.</p>
     <p class="small-note">
-      Esta primeira versão interpreta comandos de formato, velocidade, zoom,
-      brilho, contraste, saturação, espelhamento, reversão, redução de ruído,
-      fade e duração do trecho.
+      O interpretador reconhece ajustes de imagem, formato, velocidade, zoom,
+      duração, áudio e alguns efeitos. Ele usa regras locais, não uma IA generativa.
     </p>
   `;
 
@@ -59,58 +51,49 @@
   const style = document.createElement("style");
   style.textContent = `
     #efPromptText {
-      display: block;
-      width: 100%;
-      min-height: 120px;
-      padding: 14px;
-      margin: 12px 0;
-      color: white;
-      background: #171724;
-      border: 1px solid #39334d;
-      border-radius: 12px;
-      font: inherit;
-      resize: vertical;
-      box-sizing: border-box;
+      display:block;width:100%;min-height:120px;padding:14px;
+      margin:12px 0;color:white;background:#171724;
+      border:1px solid #39334d;border-radius:12px;
+      font:inherit;resize:vertical;box-sizing:border-box;
     }
-
     .ef-prompt-result {
-      margin-top: 16px;
-      padding: 14px;
-      border: 1px solid #514078;
-      border-radius: 12px;
-      background: #171321;
+      margin-top:16px;padding:14px;border:1px solid #514078;
+      border-radius:12px;background:#171321;
     }
-
-    .ef-prompt-result li {
-      margin: 8px 0;
-      line-height: 1.4;
-    }
-
-    #efPromptNotice {
-      color: #d9c7ff;
-      font-size: 13px;
-    }
+    .ef-prompt-result li { margin:8px 0;line-height:1.4; }
+    #efPromptNotice { color:#d9c7ff;font-size:13px;line-height:1.5; }
   `;
   document.head.appendChild(style);
 
   let currentPlan = null;
 
-  function findNumber(text, patterns) {
+  function normalize(value) {
+    return String(value || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[×]/g, "x")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function numberFrom(match) {
+    if (!match) return null;
+    const value = Number(String(match[1]).replace(",", "."));
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function firstNumber(text, patterns) {
     for (const pattern of patterns) {
       const match = text.match(pattern);
-      if (match) {
-        const value = Number(match[1].replace(",", "."));
-        if (Number.isFinite(value)) return value;
-      }
+      const value = numberFrom(match);
+      if (value !== null) return value;
     }
     return null;
   }
 
   function parsePrompt(raw) {
-    const text = raw.toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[×]/g, "x");
+    const text = normalize(raw);
 
     const settings = {
       aspect: null,
@@ -128,139 +111,195 @@
     };
 
     const actions = [];
+    const unsupported = [];
 
-    if (
-      /\b(9:16|vertical|shorts|reels|tiktok)\b/.test(text)
-    ) {
+    // Formato
+    if (/\b(9:16|vertical|shorts|reels|tiktok)\b/.test(text)) {
       settings.aspect = "9:16";
-      actions.push("Formato vertical 9:16 para Shorts/Reels/TikTok");
-    } else if (
-      /\b(16:9|horizontal|paisagem)\b/.test(text)
-    ) {
+      actions.push("Formato vertical 9:16");
+    } else if (/\b(16:9|horizontal|paisagem|youtube normal)\b/.test(text)) {
       settings.aspect = "16:9";
       actions.push("Formato horizontal 16:9");
-    } else if (
-      /\b(quadrado|1:1)\b/.test(text)
-    ) {
+    } else if (/\b(quadrado|1:1)\b/.test(text)) {
       settings.aspect = "1:1";
       actions.push("Formato quadrado 1:1");
+    } else if (/\b(formato original|manter formato)\b/.test(text)) {
+      settings.aspect = "original";
+      actions.push("Manter formato original");
     }
 
-    const explicitSpeed = findNumber(text, [
-      /(?:velocidade|acelere|acelerar|rapidez|speed)[^0-9]{0,15}([0-9]+(?:[.,][0-9]+)?)\s*x?/,
-      /([0-9]+(?:[.,][0-9]+)?)\s*x/
+    // Velocidade: prioriza expressões explicitamente ligadas à velocidade.
+    let speed = firstNumber(text, [
+      /(?:velocidade|acelere|acelerar|rapidez|speed)\s*(?:para|em|de|:)?\s*([0-9]+(?:[.,][0-9]+)?)\s*x?/,
+      /([0-9]+(?:[.,][0-9]+)?)\s*x\s*(?:de velocidade|mais rapido|mais devagar)/
     ]);
 
-    if (explicitSpeed !== null) {
-      settings.speed = Math.max(0.5, Math.min(2, explicitSpeed));
-      actions.push(`Velocidade ${settings.speed}x`);
-    } else if (/\b(camera lenta|em camera lenta|mais devagar|devagar)\b/.test(text)) {
-      settings.speed = 0.5;
-      actions.push("Câmera lenta 0,5x");
-    } else if (/\b(muito rapido|mais rapido|acelere|acelerado|rapido)\b/.test(text)) {
-      settings.speed = 1.5;
-      actions.push("Velocidade aumentada para 1,5x");
+    if (speed === null) {
+      const matches = [...text.matchAll(/([0-9]+(?:[.,][0-9]+)?)\s*x\b/g)];
+      const speedMatch = matches.find(match => {
+        const before = text.slice(Math.max(0, match.index - 18), match.index);
+        return !/\bzoom\s*$/.test(before);
+      });
+      if (speedMatch) speed = Number(speedMatch[1].replace(",", "."));
     }
 
-    const zoom = findNumber(text, [
-      /zoom[^0-9]{0,12}([0-9]+(?:[.,][0-9]+)?)\s*x?/
+    if (speed !== null) {
+      settings.speed = Math.max(0.5, Math.min(2, speed));
+      actions.push(`Velocidade ${settings.speed}x`);
+    } else if (/\b(camera lenta|mais devagar|mais lento|devagar)\b/.test(text)) {
+      settings.speed = 0.5;
+      actions.push("Câmera lenta 0,5x");
+    } else if (/\b(muito rapido|mais rapido|acelerado|acelere|rapido)\b/.test(text)) {
+      settings.speed = 1.5;
+      actions.push("Velocidade aumentada para 1,5x");
+    } else if (/\b(velocidade normal|voltar ao normal)\b/.test(text)) {
+      settings.speed = 1;
+      actions.push("Velocidade normal 1x");
+    }
+
+    // Zoom: não confundir o número do zoom com velocidade.
+    const zoom = firstNumber(text, [
+      /zoom\s*(?:de|para|em|:)?\s*([0-9]+(?:[.,][0-9]+)?)\s*x?/
     ]);
 
     if (zoom !== null) {
       settings.zoom = Math.max(1, Math.min(1.5, zoom));
       actions.push(`Zoom central ${settings.zoom.toFixed(2)}x`);
-    } else if (/\b(aproxime|aproximar|mais perto|zoom)\b/.test(text)) {
+    } else if (/\b(aproxime|aproximar|mais perto|dar zoom|zoom)\b/.test(text)) {
       settings.zoom = 1.2;
       actions.push("Zoom central 1,2x");
+    } else if (/\b(sem zoom|remover zoom|zoom normal)\b/.test(text)) {
+      settings.zoom = 1;
+      actions.push("Sem zoom adicional");
     }
 
-    const start = findNumber(text, [
-      /(?:comecar|comeca|inicio|a partir do segundo|do segundo)\s*([0-9]+(?:[.,][0-9]+)?)/,
-      /de\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:s|segundos?)\s*(?:ate|a)\s*[0-9]/
-    ]);
+    // Intervalo do vídeo
+    const range = text.match(
+      /(?:de|do segundo)\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:s|segundos?)?\s*(?:ate|a)\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:s|segundos?)?/
+    );
 
-    const end = findNumber(text, [
-      /(?:terminar|termine|finalizar|ate o segundo|ate)\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:s|segundos?)?/
-    ]);
+    if (range) {
+      settings.start = Math.max(0, Number(range[1].replace(",", ".")));
+      settings.end = Math.max(0, Number(range[2].replace(",", ".")));
+      actions.push(`Trecho de ${settings.start}s até ${settings.end}s`);
+    } else {
+      const start = firstNumber(text, [
+        /(?:comecar|comece|inicio|iniciar|a partir do segundo|do segundo)\s*(?:no|em)?\s*([0-9]+(?:[.,][0-9]+)?)/
+      ]);
+      const end = firstNumber(text, [
+        /(?:terminar|termine|finalizar|final|ate o segundo|cortar no segundo)\s*([0-9]+(?:[.,][0-9]+)?)/
+      ]);
 
-    if (start !== null) {
-      settings.start = Math.max(0, start);
-      actions.push(`Começar em ${settings.start} segundos`);
+      if (start !== null) {
+        settings.start = Math.max(0, start);
+        actions.push(`Começar em ${settings.start} segundos`);
+      }
+      if (end !== null) {
+        settings.end = Math.max(0, end);
+        actions.push(`Terminar em ${settings.end} segundos`);
+      }
     }
 
-    if (end !== null) {
-      settings.end = Math.max(0, end);
-      actions.push(`Terminar em ${settings.end} segundos`);
-    }
-
+    // Brilho
     if (/\b(mais claro|clarear|aumentar brilho|mais iluminado)\b/.test(text)) {
       settings.brightness = 0.08;
       actions.push("Aumentar brilho");
     } else if (/\b(mais escuro|escurecer|diminuir brilho)\b/.test(text)) {
       settings.brightness = -0.08;
       actions.push("Diminuir brilho");
+    } else if (/\b(brilho normal|brilho original)\b/.test(text)) {
+      settings.brightness = 0;
+      actions.push("Brilho original");
     }
 
+    // Contraste
     if (/\b(mais contraste|contraste alto|contraste forte)\b/.test(text)) {
       settings.contrast = 1.2;
       actions.push("Aumentar contraste");
     } else if (/\b(menos contraste|contraste suave)\b/.test(text)) {
       settings.contrast = 0.85;
       actions.push("Diminuir contraste");
+    } else if (/\b(contraste normal|contraste original)\b/.test(text)) {
+      settings.contrast = 1;
+      actions.push("Contraste original");
     }
 
+    // Saturação
     if (/\b(mais vivo|cores vivas|mais colorido|aumentar saturacao)\b/.test(text)) {
       settings.saturation = 1.4;
-      actions.push("Aumentar saturação das cores");
-    } else if (/\b(menos saturacao|cores suaves|menos colorido)\b/.test(text)) {
+      actions.push("Aumentar saturação");
+    } else if (/\b(menos saturacao|cores suaves|menos colorido|dessaturar)\b/.test(text)) {
       settings.saturation = 0.7;
       actions.push("Reduzir saturação");
+    } else if (/\b(saturacao normal|cores originais)\b/.test(text)) {
+      settings.saturation = 1;
+      actions.push("Saturação original");
     }
 
-    if (/\b(espelhar|espelhado|inverter horizontalmente)\b/.test(text)) {
+    // Espelhamento: verifica negação antes da afirmação.
+    if (/\b(nao espelhar|nao espelhe|sem espelhamento|nao inverter horizontalmente)\b/.test(text)) {
+      settings.mirror = false;
+      actions.push("Manter vídeo sem espelhamento");
+    } else if (/\b(espelhar|espelhado|inverter horizontalmente)\b/.test(text)) {
       settings.mirror = true;
       actions.push("Espelhar horizontalmente");
     }
 
-    if (/\b(de tras para frente|ao contrario|reverso|inverter o video)\b/.test(text)) {
+    // Reversão
+    if (/\b(nao inverter|nao colocar ao contrario|nao reproduzir ao contrario)\b/.test(text)) {
+      settings.reverse = false;
+      actions.push("Manter reprodução normal");
+    } else if (/\b(de tras para frente|ao contrario|reverso|inverter o video)\b/.test(text)) {
       settings.reverse = true;
       actions.push("Reproduzir ao contrário");
     }
 
-    if (/\b(reduzir ruido|tirar ruido|limpar audio|melhorar audio|remover chiado)\b/.test(text)) {
+    // Redução de ruído
+    if (/\b(sem reducao de ruido|nao reduzir ruido)\b/.test(text)) {
+      settings.denoise = false;
+      actions.push("Redução de ruído desativada");
+    } else if (/\b(reduzir ruido|tirar ruido|limpar audio|remover chiado|diminuir chiado)\b/.test(text)) {
       settings.denoise = true;
-      actions.push("Reduzir ruído de imagem e chiado de áudio");
+      actions.push("Reduzir ruído visual e chiado do áudio");
     }
 
-    if (/\b(fade|transicao de audio|audio suave|entrada suave|saida suave)\b/.test(text)) {
+    // Fade
+    if (/\b(sem fade|sem transicao de audio)\b/.test(text)) {
+      settings.fade = 0;
+      actions.push("Fade de áudio desativado");
+    } else if (/\b(fade|transicao de audio|audio suave|entrada suave|saida suave)\b/.test(text)) {
       settings.fade = 1;
       actions.push("Fade de áudio de 1 segundo");
     }
 
-    const unsupported = [];
-
+    // Ferramentas que existem, mas ainda não são acionadas automaticamente pelo prompt.
     if (/\b(silencio|silencios|pausas|pausa)\b/.test(text)) {
-      unsupported.push("Corte automático de silêncios ainda precisa ser aplicado separadamente na ferramenta Cortes inteligentes.");
+      unsupported.push("Cortes de silêncio: revise e aplique na seção Cortes inteligentes.");
     }
-
-    if (/\b(legenda|legendas|transcricao)\b/.test(text)) {
-      unsupported.push("As legendas são geradas no Studio e gravadas pelo botão próprio de exportação.");
+    if (/\b(legenda|legendas|transcricao|subtitulo)\b/.test(text)) {
+      unsupported.push("Legendas: gere ou edite no Studio e use o botão de exportar MP4 com legendas.");
     }
-
     if (/\b(musica|trilha sonora|som de fundo)\b/.test(text)) {
-      unsupported.push("Para adicionar música, selecione o arquivo na opção de música da Central de edição.");
+      unsupported.push("Música: selecione o arquivo na Central de edição. Ela substitui o áudio original.");
     }
-
-    if (/\b(transicao|transicoes|efeito|efeitos|memes|cortes automaticos)\b/.test(text)) {
-      unsupported.push("Transições, efeitos e cortes criativos ainda não são interpretados por este motor.");
+    if (/\b(dividir|separar em duas partes|extrair audio)\b/.test(text)) {
+      unsupported.push("Dividir vídeo e extrair áudio: use o seletor de ferramentas da Central de edição.");
+    }
+    if (/\b(transicao|transicoes|efeito|efeitos|memes|batida|sincronizar com a musica)\b/.test(text)) {
+      unsupported.push("Transições, memes e sincronização automática com batidas ainda não são aplicados pelo interpretador.");
     }
 
     if (!actions.length) {
       return {
-        settings,
-        actions,
-        unsupported,
-        error: "Não reconheci nenhum ajuste compatível. Tente especificar formato, velocidade, zoom, brilho, contraste ou saturação."
+        settings, actions, unsupported,
+        error: "Não reconheci ajustes compatíveis. Tente pedir formato, velocidade, zoom, brilho, contraste ou saturação."
+      };
+    }
+
+    if (settings.start !== null && settings.end !== null && settings.end <= settings.start) {
+      return {
+        settings, actions, unsupported,
+        error: "O segundo final precisa ser maior que o segundo inicial."
       };
     }
 
@@ -278,7 +317,7 @@
 
     notice.textContent = parsed.unsupported.length
       ? parsed.unsupported.join(" ")
-      : "Todos os ajustes reconhecidos serão aplicados na exportação.";
+      : "Os ajustes reconhecidos serão enviados para a Central de edição.";
 
     result.hidden = false;
   }
@@ -300,42 +339,44 @@
     }
 
     showPlan(currentPlan);
-    status.textContent = "Plano criado. Confira os ajustes antes de aplicar.";
+    status.textContent = "Plano criado. Confira antes de aplicar.";
   });
 
   apply.addEventListener("click", () => {
     if (!currentPlan) return;
 
     const file = $("videoInput")?.files?.[0];
-
     if (!file) {
       status.textContent = "Importe um vídeo primeiro.";
       return;
     }
 
     const s = currentPlan.settings;
+    const setValue = (id, value, eventName = "change") => {
+      const element = $(id);
+      if (!element || value === null) return;
+      element.value = String(value);
+      element.dispatchEvent(new Event(eventName, { bubbles: true }));
+    };
 
-    if (s.aspect) $("efAspect").value = s.aspect;
-    if (s.speed !== null) $("efSpeed").value = String(s.speed);
-    if (s.zoom !== null) $("efZoom").value = String(s.zoom);
-    if (s.brightness !== null) $("efBrightness").value = String(s.brightness);
-    if (s.contrast !== null) $("efContrast").value = String(s.contrast);
-    if (s.saturation !== null) $("efSaturation").value = String(s.saturation);
+    setValue("efMode", "edit");
+    setValue("efAspect", s.aspect);
+    setValue("efSpeed", s.speed);
+    setValue("efZoom", s.zoom, "input");
+    setValue("efStart", s.start);
+    setValue("efEnd", s.end);
+    setValue("efBrightness", s.brightness, "input");
+    setValue("efContrast", s.contrast, "input");
+    setValue("efSaturation", s.saturation, "input");
+    setValue("efFade", s.fade);
 
-    if (s.start !== null) $("efStart").value = s.start;
-    if (s.end !== null) $("efEnd").value = s.end;
+    if (s.mirror !== null && $("efMirror")) $("efMirror").checked = s.mirror;
+    if (s.reverse !== null && $("efReverse")) $("efReverse").checked = s.reverse;
+    if (s.denoise !== null && $("efDenoise")) $("efDenoise").checked = s.denoise;
 
-    if (s.mirror !== null) $("efMirror").checked = s.mirror;
-    if (s.reverse !== null) $("efReverse").checked = s.reverse;
-    if (s.denoise !== null) $("efDenoise").checked = s.denoise;
-    if (s.fade !== null) $("efFade").value = String(s.fade);
-
-    $("efZoom").dispatchEvent(new Event("input"));
-    $("efBrightness").dispatchEvent(new Event("input"));
-    $("efContrast").dispatchEvent(new Event("input"));
-    $("efSaturation").dispatchEvent(new Event("input"));
+    $("efMode")?.dispatchEvent(new Event("change", { bubbles: true }));
 
     status.textContent = "Configurações aplicadas. Iniciando exportação...";
-    $("efProcess").click();
+    $("efProcess")?.click();
   });
 })();
