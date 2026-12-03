@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "editflow-v09";
+const CACHE_NAME = "editflow-v10";
 
 const FILES_TO_CACHE = [
   "./",
@@ -12,6 +12,7 @@ const FILES_TO_CACHE = [
   "./ffmpeg-worker.js",
   "./export.js",
   "./tools.js",
+  "./studio.js",
   "./manifest.json"
 ];
 
