@@ -1,0 +1,242 @@
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  --background: #09090f;
+  --surface: #14141f;
+  --surface-light: #1d1d2b;
+  --purple: #8b5cf6;
+  --purple-light: #a78bfa;
+  --text: #f5f3ff;
+  --muted: #9995aa;
+  --border: #292638;
+}
+
+body {
+  background: var(--background);
+  color: var(--text);
+  font-family: Arial, sans-serif;
+  line-height: 1.5;
+  padding: 20px 14px 40px;
+}
+
+.app {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.header {
+  text-align: center;
+  padding: 22px 10px 32px;
+  margin-bottom: 12px;
+}
+
+.logo {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+
+.logo span {
+  color: var(--purple-light);
+}
+
+.header p {
+  color: var(--muted);
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+/* CARTÕES */
+
+.upload-section,
+.settings-section,
+.projects-section,
+#analysisSection {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 22px 18px;
+  margin-bottom: 22px;
+}
+
+/* TÍTULOS */
+
+h2 {
+  font-size: 18px;
+  margin-bottom: 8px;
+}
+
+.upload-section > p,
+.settings-section > p {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+
+/* BOTÕES DE IMPORTAÇÃO */
+
+.upload-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 14px;
+  margin-top: 18px;
+  border-radius: 12px;
+  background: #292044;
+  border: 1px solid #7048c9;
+  color: white;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.upload-button span {
+  font-size: 22px;
+}
+
+.upload-button.secondary {
+  background: var(--surface-light);
+  border-color: var(--border);
+}
+
+.file-name {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* VÍDEO */
+
+video {
+  display: block;
+  width: 100%;
+  max-height: 300px;
+  margin-top: 18px;
+  border-radius: 12px;
+  background: #000;
+}
+
+/* CONFIGURAÇÕES */
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-section h2 {
+  margin-bottom: 8px;
+}
+
+.settings-section > label:not(.checkbox-label) {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+select {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px;
+  background: var(--surface-light);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: white;
+  font-size: 14px;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0 4px;
+  font-size: 14px;
+}
+
+.checkbox-label input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--purple);
+}
+
+/* ANÁLISE */
+
+.action-section {
+  margin: 28px 0;
+  padding: 20px 0;
+  text-align: center;
+}
+
+.primary {
+  width: 100%;
+  min-height: 58px;
+  padding: 16px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #7c3aed, #9333ea);
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+  box-shadow: 0 6px 22px #7c3aed35;
+}
+
+.primary:active,
+.upload-button:active {
+  transform: scale(0.98);
+}
+
+.primary:disabled {
+  opacity: 0.6;
+}
+
+.status {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 16px;
+}
+
+/* RESULTADO */
+
+#analysisSection {
+  margin-top: 22px;
+}
+
+#analysisReport {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* PROJETOS */
+
+.projects-section {
+  margin-top: 22px;
+}
+
+.empty-message {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 14px;
+}
+
+footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 22px 0;
+}

@@ -1,0 +1,11 @@
+
+{
+  "name": "EditFlow AI",
+  "short_name": "EditFlow",
+  "description": "Editor inteligente de vídeos",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#101114",
+  "theme_color": "#101114",
+  "orientation": "portrait"
+}

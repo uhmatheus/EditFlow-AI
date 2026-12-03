@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#09090f">
+  <meta name="description" content="EditFlow AI - Editor de vídeos inteligente">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+  <title>EditFlow AI</title>
+</head>
+
+<body>
+  <main class="app">
+    
+    <header class="header">
+      <div class="logo">EditFlow<span> AI</span></div>
+      <p>Seu editor de vídeos inteligente</p>
+    </header>
+    
+    <section class="upload-section">
+      <h2>Seu vídeo</h2>
+      <p>Escolha o vídeo que deseja editar.</p>
+      
+      <label class="upload-button" for="videoInput">
+        <span>＋</span>
+        Importar vídeo
+      </label>
+      
+      <input type="file" id="videoInput" accept="video/*" hidden>
+      
+      <p id="videoName" class="file-name">
+        Nenhum vídeo selecionado
+      </p>
+      
+      <video id="videoPreview" controls playsinline hidden></video>
+    </section>
+    
+    <section class="upload-section">
+      <h2>Vídeo de referência</h2>
+      <p>Escolha um vídeo para servir de referência de edição.</p>
+      
+      <label class="upload-button secondary" for="referenceInput">
+        ＋ Adicionar referência
+      </label>
+      
+      <input type="file" id="referenceInput" accept="video/*" hidden>
+      
+      <p id="referenceName" class="file-name">
+        Nenhuma referência selecionada
+      </p>
+    </section>
+    
+    <section class="settings-section">
+      <h2>Configurações</h2>
+      
+      <label for="styleSelect">Estilo de edição</label>
+      
+      <select id="styleSelect">
+        <option value="dynamic">Dinâmico</option>
+        <option value="cinematic">Cinematográfico</option>
+        <option value="funny">Engraçado</option>
+        <option value="clean">Limpo e simples</option>
+      </select>
+      
+      <label for="qualitySelect">Qualidade de exportação</label>
+      
+      <select id="qualitySelect">
+        <option value="1080">1080p Full HD</option>
+        <option value="720">720p HD</option>
+      </select>
+      
+      <label class="checkbox-label">
+        <input type="checkbox" id="captionsToggle" checked>
+        Legendas automáticas
+      </label>
+    </section>
+    
+    <section class="action-section">
+      <button class="primary" id="startBtn" type="button">
+        ✦ Analisar vídeo
+      </button>
+      
+      <p id="statusMessage" class="status">
+        Importe um vídeo para começar.
+      </p>
+    </section>
+    
+    <section id="analysisSection" hidden>
+      <h2>Resultado da análise</h2>
+      <div id="analysisReport"></div>
+    </section>
+    
+    <section class="projects-section">
+      <h2>Seus projetos</h2>
+      
+      <div id="projectsList">
+        <p class="empty-message">
+          Seus projetos aparecerão aqui.
+        </p>
+      </div>
+    </section>
+    
+    <footer>
+      <p>EditFlow AI · Versão 0.3</p>
+    </footer>
+    
+  </main>
+  
+  <script src="analysis.js"></script>
+  <script src="script.js"></script>
+</body>
+
+</html>
